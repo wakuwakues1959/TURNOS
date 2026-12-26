@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.json"><meta name="theme-color" content="#2b2d42">
+<title>Calendario de turnos</title>
+<style>
+:root{--f:#2b2d42;--f2:#3a3d5c;--t:#edf2f4;--a:#ef233c;--o:#ffd166}
+*{box-sizing:border-box}body{margin:0;background:var(--f);color:var(--t);font:15px "Segoe UI",system-ui,sans-serif;padding:8px;text-align:center}
+h1{margin:4px;color:var(--o)}
+button,input,select,textarea{font:inherit;padding:5px 8px;border-radius:5px;border:1px solid #8d99ae}
+button{cursor:pointer;background:#8d99ae;color:#111;font-weight:bold;margin:2px}
+.on{background:var(--a);color:#fff}
+.g{display:grid;grid-template-columns:repeat(7,1fr);gap:2px}
+.d{background:#edf2f4;color:#222;min-height:66px;border:3px solid transparent;cursor:pointer;font-size:12px;overflow:hidden;overflow-wrap:anywhere}
+.d.s{outline:4px solid var(--a)}.d.otro{opacity:.35}
+.panel{background:var(--f2);padding:8px;margin:8px 0;border-radius:6px}
+.anio{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:8px}
+.anio .d{min-height:26px;border-width:2px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;background:#fff;color:#222}
+th,td{border:1px solid #555a80;padding:4px}th{background:var(--a);color:#fff}
+tr:nth-child(even){background:#dfe7fd}
+tr.tit{background:var(--f);color:var(--o);font-weight:bold}tr.act{background:var(--o);font-weight:bold}
+td input{width:64px}
+label{display:inline-block;margin:3px}
+@media(max-width:600px){body{padding:3px}.d{min-height:58px;font-size:9px;border-width:2px}}
+</style></head><body>
+<header id="cab"></header><nav id="nav"></nav><main id="v"></main>
+<script>
+"use strict";
+const KEY="calendarioTurnos",MESES="Enero Febrero Marzo Abril Mayo Junio Julio Agosto Septiembre Octubre Noviembre Diciembre".split(" "),
+DIAS="Lun Mar Mié Jue Vie Sáb Dom".split(" "),CH=["normales","comp","no_pagadas"];
+let S={datos:{},ajustes:{empresa:"NOMBRE DE LA EMPRESA",trabajador:"Nombre del trabajador",categoria:"Sin indicar",contrato:"Tiempo parcial",horas_mes:14,
+turnos:{M:["Mañana","#ffd166","#1d1d1d","06:00","14:00"],T:["Tarde","#f77f00","#1d1d1d","14:00","22:00"],N:["Noche","#3a56d4","#ffffff","22:00","06:00"],L:["Libre","#06d6a0","#1d1d1d","",""],V:["Vacaciones","#c77dff","#1d1d1d","",""]},
+festivos:Object.fromEntries("01-01 Año Nuevo|01-06 Reyes|03-19 San José|03-25 Jueves Santo|03-26 Viernes Santo|05-01 Trabajo|05-15 San Isidro|08-16 Asunción|10-12 Fiesta Nac.|11-01 Todos Santos|11-09 Almudena|12-06 Constitución|12-08 Inmaculada|12-25 Navidad".split("|").map(x=>["2027-"+x.slice(0,5),x.slice(6)]))}};
+let puedeGuardar=true;
+try{const g=localStorage.getItem(KEY);if(g){const o=JSON.parse(g);S.datos=o.datos;Object.assign(S.ajustes,o.ajustes)}}catch(e){puedeGuardar=false}
+const hoy=new Date(),iso=d=>`${d.getFullYear()}-${p(d.getMonth()+1)}-${p(d.getDate())}`,p=n=>String(n).padStart(2,"0");
+let ref=hoy<new Date(2027,0,1)?new Date(2027,0,1):hoy,anio=ref.getFullYear(),mes=ref.getMonth(),sel=new Set([iso(ref)]),multi=false,vista="Mes";
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])),
+fecha=k=>new Date(k+"T12:00"),dsem=k=>(fecha(k).getDay()+6)%7,
+num=v=>{const n=Number(String(v).replace(",","."));return n>=0&&n<=744?n:0},r=n=>Math.round(n*100)/100;
+function guardar(){if(!puedeGuardar)return;try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){puedeGuardar=false}}
+const T=k=>S.ajustes.turnos[k];
+function duracion(e,s){if(!e||!s)return 0;const m=h=>{const[a,b]=h.split(":");return a*60+ +b};return((m(s)-m(e)+1440)%1440)/60}
+function horas(d={},cupo){const total=duracion(d.entrada,d.salida);let x=d.no_pagadas||0;
+ if("normales"in d)return[d.normales,d.comp||0,x];
+ x=Math.min(x,total);const pg=total-x,c="comp"in d?Math.min(d.comp,pg):pg-Math.min(pg,Math.max(0,cupo));return[pg-c,c,x]}
+function delMes(a,m){let ac=0;const filas=[],s=[0,0,0,0,0];
+ for(let i=1;i<=new Date(a,m+1,0).getDate();i++){const k=`${a}-${p(m+1)}-${p(i)}`,[n,c,x]=horas(S.datos[k],S.ajustes.horas_mes-ac);ac+=n;const t=n+c+x;
+  filas.push([k,t,n,c,x]);[t,n,c,x,t?1:0].forEach((v,j)=>s[j]+=v)}
+ return{filas,s}}
+const desc=d=>(T(d.turno)?T(d.turno)[0]:"Sin turno")+(d.entrada?` ${d.entrada}-${d.salida}`:"");
+function cambiar(k,turno,entrada,salida,nota){const a=S.datos[k]||{},n={...a,turno,entrada,salida,nota,historial:[...(a.historial||[])]};
+ if(a.turno!==turno||a.entrada!==entrada||a.salida!==salida){CH.slice(0,2).forEach(c=>delete n[c]);
+  if(a.turno)n.historial.push(`${hoy.toLocaleDateString("es-ES")} ${new Date().toTimeString().slice(0,5)} · antes: ${desc(a)}`)}
+ S.datos[k]=n}
+function turno(t){sel.forEach(k=>cambiar(k,t,t?T(t)[3]:"",t?T(t)[4]:"",S.datos[k]?.nota||""));fin()}
+function guardarDia(){const e=$("ent").value,s=$("sal").value,nota=$("nota").value,varios=sel.size>1;
+ if(!varios&&!e!==!s)return alert("Escribe la entrada y la salida.");
+ sel.forEach(k=>{const a=S.datos[k]||{},en=e||(varios?a.entrada:"")||"",sa=s||(varios?a.salida:"")||"",h=en?+en.slice(0,2):-1;
+  cambiar(k,h<0?a.turno||"":h>=5&&h<12?"M":h>=12&&h<20?"T":"N",en,sa,nota||(varios?a.nota:"")||"")});fin()}
+function fin(){guardar();pintar()}
+function pulsar(k){if(multi)sel.has(k)?sel.delete(k):sel.add(k);else sel=new Set([k]);pintar()}
+function ir(k){anio=+k.slice(0,4);mes=+k.slice(5,7)-1;sel=new Set([k]);vista="Mes";pintar()}
+function mover(n){const d=new Date(anio,mes+n,1);ir(iso(d))}
+function tipoDia(k){return S.ajustes.festivos[k]?"#d00000":dsem(k)==5?"#2f80ed":dsem(k)==6?"#ff5d8f":""}
+function casilla(k,peq,otro){const d=S.datos[k]||{},t=T(d.turno),f=S.ajustes.festivos[k],b=tipoDia(k);
+ const fondo=t?t[1]:f?"#e5383b":dsem(k)==5?"#90caf9":dsem(k)==6?"#ff8fa3":"#edf2f4",color=t?t[2]:f?"#fff":"#222";
+ const txt=peq?+k.slice(8):`<b>${+k.slice(8)}${d.historial?.length?" ✱":""}</b>${f?" ★ "+esc(f):""}<br>${t?esc(t[0]):""}<br>${d.entrada?d.entrada+"-"+d.salida:""}${d.nota?" 📝":""}`;
+ return`<div class="d${sel.has(k)&&!peq?" s":""}${otro?" otro":""}" style="background:${fondo};color:${color};border-color:${b||"transparent"}" onclick="${peq?"ir":"pulsar"}('${k}')">${txt}</div>`}
+const cabDias=DIAS.map(d=>`<b>${d}</b>`).join(""),
+fila=(v,c="")=>`<tr class="${c}">${v.map(x=>`<td>${x}</td>`).join("")}</tr>`,
+tabla=(h,f)=>`<div class="scroll"><table><tr>${h.map(x=>`<th>${x}</th>`).join("")}</tr>${f}</table></div>`,
+selMes=()=>`<button onclick="mover(-1)">◀</button> <b>${MESES[mes]} ${anio}</b> <button onclick="mover(1)">▶</button>`;
+const VISTAS={
+Mes(){const ini=new Date(anio,mes,1),off=(ini.getDay()+6)%7;let c="";
+ for(let i=0;i<42;i++){const d=new Date(anio,mes,1-off+i);c+=casilla(iso(d),false,d.getMonth()!=mes)}
+ const uno=sel.size==1?[...sel][0]:"",d=S.datos[uno]||{},s=delMes(anio,mes).s;
+ return`${selMes()}<div class="g">${cabDias}${c}</div><div class="panel">
+ <button class="${multi?"on":""}" onclick="multi=!multi;pintar()">Seleccionar varios días</button><br>
+ <b>${uno?fecha(uno).toLocaleDateString("es-ES",{weekday:"long",day:"numeric",month:"long",year:"numeric"}):sel.size+" días seleccionados"}</b><br>
+ ${Object.entries(S.ajustes.turnos).map(([k,t])=>`<button style="background:${t[1]};color:${t[2]}" onclick="turno('${k}')">${esc(t[0])}</button>`).join("")}
+ <button onclick="confirm('¿Quitar el turno?')&&turno('')">Quitar turno</button><br>
+ <label>Entrada <input type="time" id="ent" value="${d.entrada||""}"></label><label>Salida <input type="time" id="sal" value="${d.salida||""}"></label>
+ <label>Nota <input id="nota" value="${esc(d.nota)}"></label><button class="on" onclick="guardarDia()">Guardar</button>
+ <div>${(d.historial||[]).slice(-3).map(esc).join("<br>")}</div></div>
+ <p>Mes: ${r(s[0])} h trabajadas | Normales ${r(s[1])} | Complementarias ${r(s[2])} | No pagadas ${r(s[3])}</p>`},
+"Año"(){return selMes()+`<p>Con turno: fondo del turno y borde del día (azul sábado, rosa domingo, rojo festivo).</p><div class="anio">${MESES.map((n,m)=>{
+ let c="<span></span>".repeat((new Date(anio,m,1).getDay()+6)%7);
+ delMes(anio,m).filas.forEach(f=>c+=casilla(f[0],true));
+ return`<div class="panel"><b>${n}</b><div class="g">${cabDias}${c}</div></div>`}).join("")}</div>`},
+"Todos los días"(){return selMes()+tabla(["Fecha","Día","Turno y horario","Festivo","Nota"],MESES.map((n,m)=>`<tr class="tit"><td colspan="5">${n}</td></tr>`+
+ delMes(anio,m).filas.map(([k])=>{const d=S.datos[k]||{},t=T(d.turno);return`<tr style="cursor:pointer;${t?`background:${t[1]};color:${t[2]}`:""}" onclick="ir('${k}')">${[k.split("-").reverse().join("/"),DIAS[dsem(k)],esc(desc(d)),esc(S.ajustes.festivos[k]),esc(d.nota)].map(x=>`<td>${x}</td>`).join("")}</tr>`}).join("")).join(""))},
+Horas(){const h=["Días","Trabajadas","Normales","Complementarias","No pagadas"],tot=[0,0,0,0,0],orden=s=>[s[4],...s.slice(0,4).map(r)];
+ let f=MESES.map((n,m)=>{const s=delMes(anio,m).s;s.forEach((v,i)=>tot[i]+=v);return fila([n,...orden(s)],anio==hoy.getFullYear()&&m==hoy.getMonth()?"act":"")}).join("");
+ const{filas,s}=delMes(anio,mes);
+ return`<h3>Año ${anio}</h3>${tabla(["Mes",...h],f+fila(["TOTAL ANUAL",...orden(tot)],"tit"))}<h3>Modificar día a día</h3>${selMes()}
+ ${tabla(["Día","Trabajadas","Normales","Complementarias","No pagadas",""],filas.map(([k,t,...v])=>fila([DIAS[dsem(k)]+" "+ +k.slice(8),r(t),
+ ...v.map((x,i)=>`<input inputmode="decimal" value="${r(x)}" data-k="${k}" data-i="${i}" onchange="editar(this)">`),
+ `<button title="Volver al cálculo automático" onclick="auto('${k}')">↺</button>`])).join("")+fila(["TOTAL MES",...s.slice(0,4).map(r),""],"tit"))}`},
+Cambios(){let f="",g="";Object.keys(S.datos).sort().forEach(k=>{const d=S.datos[k],h=(d.historial||[]).map(x=>x.split(" · antes: "));if(!h.length)return;
+ if(g!=k.slice(0,7)){g=k.slice(0,7);f+=`<tr class="tit"><td colspan="4">${MESES[+k.slice(5,7)-1]} ${k.slice(0,4)}</td></tr>`}
+ h.forEach(([c,a],i)=>f+=fila([DIAS[dsem(k)]+" "+ +k.slice(8),esc(c),esc(a),esc(h[i+1]?h[i+1][1]:desc(d))]))});
+ return tabla(["Día","Cambiado el","Antes","Después"],f)},
+Ajustes(){const a=S.ajustes;return`<div class="panel">${[["empresa","Empresa"],["trabajador","Trabajador"],["categoria","Categoría"],["contrato","Tipo de contrato"],["horas_mes","Horas al mes"]].map(([k,n])=>`<label>${n} <input id="a_${k}" value="${esc(a[k])}"></label>`).join("")}</div>
+ <div class="panel">${Object.entries(a.turnos).map(([k,t])=>`<div><input id="n_${k}" value="${esc(t[0])}"> <input type="time" id="e_${k}" value="${t[3]}"> <input type="time" id="s_${k}" value="${t[4]}"> <input type="color" id="c_${k}" value="${t[1]}"></div>`).join("")}</div>
+ <p>Festivos (uno por línea: dd/mm/aaaa nombre)</p><textarea id="fes" rows="8" cols="34">${esc(Object.entries(a.festivos).sort().map(([k,n])=>k.split("-").reverse().join("/")+" "+n).join("\n"))}</textarea><br>
+ <button class="on" onclick="ajustar()">Guardar ajustes</button>
+ <div class="panel"><b>Llevar los datos a otro aparato</b><br><button onclick="exportar()">Descargar copia</button>
+ <label>Cargar copia (o turnos.json / ajustes.json) <input type="file" accept=".json" onchange="importar(this)"></label></div>`}};
+function editar(el){const k=el.dataset.k,v=delMes(anio,mes).filas.find(f=>f[0]==k).slice(2);v[el.dataset.i]=num(el.value);
+ S.datos[k]=S.datos[k]||{};CH.forEach((c,i)=>S.datos[k][c]=v[i]);fin()}
+function auto(k){CH.forEach(c=>delete S.datos[k]?.[c]);fin()}
+function ajustar(){const a=S.ajustes,f={};
+ for(const l of $("fes").value.split("\n").filter(x=>x.trim())){const m=l.trim().match(/^(\d\d?)\/(\d\d?)\/(\d{4})\s*(.*)$/);if(!m)return alert("Revisa este festivo: "+l);f[`${m[3]}-${p(m[2])}-${p(m[1])}`]=m[4]||"Festivo"}
+ ["empresa","trabajador","categoria","contrato"].forEach(k=>a[k]=$("a_"+k).value);a.horas_mes=num($("a_horas_mes").value);a.festivos=f;
+ for(const[k,t]of Object.entries(a.turnos)){const c=$("c_"+k).value,l=parseInt(c.slice(1,3),16)*.3+parseInt(c.slice(3,5),16)*.6+parseInt(c.slice(5),16)*.1;
+  a.turnos[k]=[$("n_"+k).value||t[0],c,l>140?"#1d1d1d":"#ffffff",$("e_"+k).value,$("s_"+k).value]}
+ fin();alert("Ajustes guardados.")}
+function exportar(){const l=document.createElement("a");l.href=URL.createObjectURL(new Blob([JSON.stringify(S)],{type:"application/json"}));l.download=`copia_turnos_${iso(new Date())}.json`;l.click()}
+function importar(el){const f=el.files[0];if(!f)return;const l=new FileReader();l.onload=()=>{try{const o=JSON.parse(l.result);
+ if(!confirm("Los datos cargados sustituirán a los actuales. ¿Continuar?"))return;
+ if(o.datos){S.datos=o.datos;Object.assign(S.ajustes,o.ajustes)}else if(o.empresa!==undefined||o.turnos||o.festivos)Object.assign(S.ajustes,o);
+ else if(Object.keys(o).every(k=>/^\d{4}-\d\d-\d\d$/.test(k)))S.datos=o;else throw 0;fin()}catch(e){alert("Ese archivo no es una copia válida.")}};l.readAsText(f)}
+function pintar(){const a=S.ajustes,y=scrollY;
+ $("cab").innerHTML=`<h1>${esc(a.empresa)}</h1><div>👤 <b>${esc(a.trabajador)}</b>, categoría: ${esc(a.categoria)}. Contrato: ${esc(a.contrato)}, ${a.horas_mes} h/mes</div>${puedeGuardar?"":"<p class='on'>Este navegador no permite guardar. Abre el archivo con Chrome, Edge o Firefox.</p>"}`;
+ $("nav").innerHTML=Object.keys(VISTAS).map(v=>`<button class="${v==vista?"on":""}" onclick="vista='${v}';pintar()">${v}</button>`).join("");
+ $("v").innerHTML=VISTAS[vista]();scrollTo(0,y)}
+pintar();
+if("serviceWorker"in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script></body></html>
